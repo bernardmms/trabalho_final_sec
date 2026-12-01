@@ -4,7 +4,7 @@ Arquivos para o Classroom:
   grupo15_relatorio.pdf  - relatorio (modelo SBC/DCC075), 9 paginas
   grupo15_slides.pdf     - slides da apresentacao, 12 paginas
 
-Repositorio: <colar aqui a URL do GitHub/GitLab do grupo>
+Repositorio: https://github.com/bernardmms/trabalho_final_sec
 
 Nomes dos integrantes:
   Bernard de Moura e Souza

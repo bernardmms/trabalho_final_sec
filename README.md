@@ -3,6 +3,8 @@
 **Grupo 15** — Bernard de Moura e Souza e Vitor Trindade do Vale
 (DCC075 — Segurança em Sistemas de Computação, UFJF)
 
+Repositório: <https://github.com/bernardmms/trabalho_final_sec>
+
 Implementação didática de um fluxo **Authorization Code + PKCE** com **RBAC**, e de três
 falhas de configuração comuns em OAuth2, cada uma com a sua correção. O projeto roda em
 **Bun puro**: nenhuma dependência externa, só `Bun.serve`, `Bun.CryptoHasher`, Web Crypto e
