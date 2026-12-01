@@ -1,0 +1,25 @@
+issuer: http://localhost:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: lab-client
+    redirectURIs:
+      - "http://localhost:3000/callback"
+    name: "Laboratório OAuth2"
+    public: true
+enablePasswordDB: true
+staticPasswords:
+  - email: "ana@lab.local"
+    # senha: senha123
+    hash: "$2b$12$aes7Nzh8qEXXaFriIxY/auG6OpCoNdw5wrQpjICsE3wBkyCcbHQs2"
+    username: "ana"
+    userID: "u-1001"
+  - email: "bruno@lab.local"
+    # senha: senha123
+    hash: "$2b$12$dgxmrlFfEMcG4zBixKmMceNOv5p7CADIMMWCRdSbFiQH813h2h4p."
+    username: "bruno"
+    userID: "u-2001"
