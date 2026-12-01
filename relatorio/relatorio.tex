@@ -1,0 +1,404 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\graphicspath{{../figuras/}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  frame=single,
+  rulecolor=\color{gray!50},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\sloppy
+
+\title{Segurança em OAuth2 e OpenID Connect:\\ laboratório de falhas de configuração e suas correções}
+
+\author{Bernard de Moura e Souza\inst{1}, Vitor Trindade do Vale\inst{1}}
+
+\address{Departamento de Ciência da Computação -- Universidade Federal de Juiz de Fora
+  (UFJF)\\
+  Juiz de Fora -- MG -- Brasil
+  \email{bernard.souza@ice.ufjf.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  OAuth2 and OpenID Connect are the base of most modern logins, and most of their real
+  incidents come from configuration mistakes rather than from broken cryptography. This
+  work presents a didactic laboratory, written in TypeScript with Bun and no external
+  dependencies, that implements the Authorization Code Flow with PKCE, session cookies
+  and role based access control, and that reproduces three common failures: permissive
+  redirect\_uri, missing state validation and excessive scopes. Each failure can be
+  enabled or disabled by an environment flag, which allows comparing the vulnerable and
+  the corrected behavior under the same tests. The results show how the three flaws are
+  exploited and how the fixes block them. The same tests were applied to Dex, a
+  production grade OpenID provider running locally, to contrast client side and server
+  side responsibilities.
+\end{abstract}
+
+\begin{resumo}
+  OAuth2 e OpenID Connect são a base da maior parte dos logins atuais, e boa parte dos
+  incidentes reais vem de erros de configuração, não de criptografia quebrada. Este
+  trabalho apresenta um laboratório didático, escrito em TypeScript com Bun e sem
+  dependências externas, que implementa o Authorization Code Flow com PKCE, cookies de
+  sessão e controle de acesso por papéis, e que reproduz três falhas comuns:
+  redirect\_uri permissivo, ausência de validação do state e escopos excessivos. Cada
+  falha pode ser ligada ou desligada por uma variável de ambiente, o que permite comparar
+  o comportamento vulnerável e o corrigido com os mesmos testes. Os resultados mostram
+  como as falhas são exploradas e como as correções as bloqueiam. Os mesmos testes foram
+  aplicados ao Dex, um provedor OpenID usado em produção, executado localmente, para
+  contrastar as responsabilidades do cliente e do servidor.
+\end{resumo}
+
+\section{Introdução}
+
+O OAuth2~\cite{hardt2012} é o protocolo usado pela maior parte dos serviços web para
+delegar autorização, e o OpenID Connect~\cite{sakimura2014} acrescenta a camada de
+identidade sobre ele. Na prática, os problemas de segurança que aparecem em relatórios de
+incidentes raramente estão no algoritmo criptográfico: estão na configuração do
+cliente, na validação dos parâmetros de retorno e no tamanho dos escopos concedidos.
+
+Três falhas aparecem com frequência em códigos de exemplo e em tutoriais:
+(1) o servidor aceita qualquer \texttt{redirect\_uri}, o que permite desviar o código de
+autorização para um servidor do atacante;
+(2) o cliente não gera nem valida o parâmetro \texttt{state}, o que abre espaço para
+ataques de CSRF de login;
+(3) o cliente pede escopos além do necessário, de modo que um token de usuário comum
+carrega permissões administrativas.
+
+Este trabalho tem como objetivo construir um ambiente controlado que reproduza essas três
+falhas e suas correções, de modo que o comportamento possa ser observado, medido e
+comparado. As contribuições são:
+
+\begin{itemize}
+  \item um cliente e um provedor de identidade completos, em TypeScript, com Bun puro e
+        sem dependências externas, executáveis com um comando;
+  \item uma chave \texttt{VULN\_MODE} que liga e desliga as falhas, permitindo comparar
+        os dois modos com os mesmos roteiros;
+  \item scripts de verificação e de ataque que tornam a reprodução objetiva;
+  \item um teste dos mesmos cenários em um provedor OpenID de produção (Dex), executado
+        localmente, para separar o que é responsabilidade do servidor e o que é do
+        cliente.
+\end{itemize}
+
+O restante do texto está organizado assim: a Seção~\ref{sec:fund} apresenta os conceitos
+e trabalhos relacionados; a Seção~\ref{sec:metodo} descreve a arquitetura, o ambiente e os
+cenários; a Seção~\ref{sec:resultados} mostra os resultados e a discussão; a
+Seção~\ref{sec:conclusao} conclui.
+
+\section{Fundamentação}\label{sec:fund}
+
+\subsection{OAuth2 e OpenID Connect}
+
+O OAuth2 define quatro papéis: o dono do recurso, o cliente, o servidor de autorização e o
+servidor de recursos~\cite{hardt2012}. No Authorization Code Flow, o cliente envia o
+navegador para o servidor de autorização, que devolve um código de curta duração; o cliente
+troca esse código por um token de acesso em uma requisição de costas (back channel). O
+OpenID Connect~\cite{sakimura2014} usa o mesmo fluxo e acrescenta o \texttt{id\_token}, que
+carrega a identidade do usuário.
+
+O protocolo delega ao cliente várias decisões de segurança que o servidor não pode tomar:
+guardar o \texttt{code\_verifier}, conferir o \texttt{state}, validar o
+\texttt{iss} e o \texttt{aud} do token e pedir apenas os escopos necessários. Quando o
+cliente falha nesses pontos, o servidor não tem como compensar.
+
+\subsection{PKCE}
+
+O PKCE~\cite{rfc7636} foi criado para clientes públicos. O cliente gera um
+\texttt{code\_verifier} aleatório, envia o seu hash (\texttt{code\_challenge}) na
+autorização e apresenta o valor original na troca do código. Sem o verifier, um código
+interceptado não pode ser trocado por token. No laboratório o desafio é calculado com
+SHA-256 e codificação base64url (\texttt{S256}).
+
+\subsection{State e CSRF de login}
+
+O \texttt{state} é um valor opaco que o cliente envia na autorização e confere no retorno.
+Ele amarra a resposta ao navegador que iniciou o fluxo. Sem essa conferência, um atacante
+pode entregar ao cliente um código obtido com a própria conta e fazer a vítima entrar na
+sessão do atacante (login CSRF)~\cite{owasp-csrf}.
+
+\subsection{RBAC e escopos}
+
+Além do escopo do token, as APIs costumam aplicar controle de acesso por papéis (RBAC).
+No laboratório, o endpoint de auditoria exige o escopo \texttt{admin:audit} e o papel
+\texttt{admin}; os dois critérios são verificados de forma independente, como defesa em
+profundidade.
+
+\subsection{Boas práticas e trabalhos relacionados}
+
+O OAuth 2.0 Security Best Current Practice~\cite{rfc9700} recomenda comparação exata do
+\texttt{redirect\_uri}, uso obrigatório de PKCE para clientes públicos e escopos mínimos.
+As folhas de dicas da OWASP~\cite{owasp-oauth} listam os mesmos pontos e incluem a
+validação do \texttt{state}. Provedores de código aberto como o Keycloak e o
+Dex~\cite{dex} implementam essas recomendações no lado do servidor. O diferencial deste
+trabalho é didático: um ambiente pequeno, legível e executável, no qual as falhas podem ser
+ligadas e desligadas para comparação.
+
+\section{Metodologia}\label{sec:metodo}
+
+\subsection{Arquitetura}
+
+A aplicação é um único processo Bun que sobe dois servidores: o cliente, na porta 3000, e
+o servidor de autorização, na porta 3002 (a porta 3001 estava ocupada por outro serviço na
+máquina de testes). A Figura~\ref{fig:arq} mostra os componentes.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum height=13mm, minimum width=22mm, inner sep=3pt}]
+  \node[box] (user) at (0,0) {Navegador\\(Ana / Bruno)};
+  \node[box] (client) at (4.8,0) {Cliente OAuth2\\:3000};
+  \node[box] (as) at (10.6,0) {Servidor de\\autorização :3002};
+  \node[box] (sink) at (10.6,-2.2) {Servidor do atacante\\/attacker-sink};
+  \draw[<->] (user) -- node[above, font=\scriptsize]{1. login} (client);
+  \draw[->] ([yshift=4mm]client.east) -- node[above, font=\scriptsize]{2. authorize}
+        ([yshift=4mm, xshift=-1mm]as.west);
+  \draw[->] ([yshift=-4mm]as.west) to[bend right=20] node[below, font=\scriptsize]{3. code}
+        ([yshift=-4mm, xshift=1mm]client.east);
+  \draw[->] ([yshift=-9mm]client.east) -- node[below, font=\scriptsize]{4. token}
+        ([yshift=-9mm, xshift=-1mm]as.west);
+  \draw[->, dashed] (as) -- node[right, font=\scriptsize]{ataque} (sink);
+\end{tikzpicture}
+\caption{Componentes do laboratório e o desvio que a falha de redirect\_uri permite.}
+\label{fig:arq}
+\end{figure}
+
+O código está dividido em seis módulos: \texttt{config.ts} (variáveis e escopos por fluxo),
+\texttt{cryptoUtils.ts} (PKCE, HMAC, cookies e utilidades HTTP), \texttt{idp.ts} (servidor
+de autorização), \texttt{rbac.ts} (validação do token e das permissões), \texttt{client.ts}
+(cliente e endpoints protegidos) e \texttt{ui.ts} (interface). Não há bibliotecas de
+terceiros: o servidor HTTP é o \texttt{Bun.serve}, o hash do PKCE usa o
+\texttt{Bun.CryptoHasher}, a assinatura HMAC usa a Web Crypto e a configuração vem de
+\texttt{Bun.env}.
+
+Os tokens são assinados em HS256, com um segredo gerado no início do processo, e carregam
+\texttt{iss}, \texttt{aud}, \texttt{sub}, \texttt{role}, \texttt{scope}, \texttt{iat},
+\texttt{exp} e \texttt{jti}. O cliente valida a assinatura, o emissor, a audiência e a
+expiração a cada requisição.
+
+\subsection{Modos de operação}
+
+A variável \texttt{VULN\_MODE} controla as três falhas:
+
+\begin{itemize}
+  \item \textbf{redirect\_uri}: com a falha, qualquer URI é aceita; sem a falha, o valor
+        precisa ser exatamente igual a \texttt{http://localhost:3000/callback};
+  \item \textbf{state}: com a falha, o cliente não gera nem confere o parâmetro; sem a
+        falha, o valor é aleatório, fica em cookie \texttt{HttpOnly}, é comparado em tempo
+        constante e é invalidado no primeiro uso;
+  \item \textbf{escopos}: com a falha, todo login pede \texttt{openid profile:read
+        admin:audit}; sem a falha, o login comum pede \texttt{openid profile:read} e
+        somente o login administrativo pede \texttt{admin:audit}, que é o único fluxo que
+        usa o endpoint de auditoria.
+\end{itemize}
+
+\subsection{Ambiente de testes}
+
+Os testes rodaram em uma máquina Ubuntu 24.04, com Bun 1.4.3. O modo seguro ficou em
+3000/3002 e o vulnerável em 3010/3012, permitindo comparar os dois ao mesmo tempo. A
+manipulação das requisições foi feita com o Burp Suite Community 2026.11.3, com um
+listener de proxy em \texttt{127.0.0.1:8085} e o Firefox apontando para ele. Como o
+laboratório é HTTP, não foi necessário instalar o certificado do Burp.
+
+Para o ambiente real, foi executado o Dex~\cite{dex} 2.41.1 em Docker, com um cliente
+público \texttt{lab-client} e dois usuários de teste. O Dex é um provedor OpenID usado em
+produção (por exemplo, em clusters Kubernetes) e serve para verificar o comportamento dos
+mesmos cenários em uma implementação madura.
+
+\subsection{Ética e escopo}
+
+Todo o trabalho foi feito em ambiente controlado pelo grupo, com contas fictícias. Nenhum
+serviço de terceiros foi testado. Caso um serviço real venha a ser avaliado, ele precisa
+estar dentro de um programa de recompensas ou ter autorização escrita do responsável, com
+apenas contas do grupo e sem ações destrutivas.
+
+\section{Resultados e Discussão}\label{sec:resultados}
+
+\subsection{Fluxo normal e RBAC}
+
+No modo seguro, o login da usuária comum termina em \texttt{/?login=ok} e o token contém
+\texttt{scope: openid profile:read}. O endpoint \texttt{/api/profile} responde 200; o
+\texttt{/api/admin/audit} responde 403, com a mensagem de papel insuficiente
+(Figura~\ref{fig:403}). O login administrativo pede o escopo adicional e acessa a auditoria
+com 200.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.72\textwidth]{fig_403.png}
+\caption{Resposta 403 do endpoint de auditoria para o token da usuária comum, com o papel e
+os escopos do token no corpo da resposta.}
+\label{fig:403}
+\end{figure}
+
+\subsection{Falha 1: redirect\_uri permissivo}
+
+Com a falha ativa, a requisição \texttt{/authorize} foi interceptada no Burp e enviada ao
+Repeater, onde o \texttt{redirect\_uri} foi trocado por
+\texttt{http://localhost:3010/attacker-sink}. A resposta foi \texttt{302 Found} com
+\texttt{Location: http://localhost:3010/attacker-sink?code=...}
+(Figura~\ref{fig:burp}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_burp_redirect.png}
+\caption{Repeater do Burp com o redirect\_uri alterado e a resposta 302 apontando para o
+servidor do atacante.}
+\label{fig:burp}
+\end{figure}
+
+Abrindo a URL, o endpoint do atacante registra o código (Figura~\ref{fig:sink}). Com o
+verifier em mãos, quem iniciou o fluxo troca o código por token e obtém a identidade do
+usuário. O script \texttt{scripts/ataque-redirect-uri.sh} automatiza a cadeia completa e
+termina com a chamada ao \texttt{/userinfo} devolvendo \texttt{"sub":"u-2001","role":
+"admin"}. A Figura~\ref{fig:termataque} mostra o resultado no terminal.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_attacker_sink.png}
+\caption{Página do endpoint do atacante com o código recebido, e o total de códigos
+capturados durante os testes.}
+\label{fig:sink}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_term_ataque.png}
+\caption{Saída do script de ataque: redirecionamento para o sink, troca do código por token
+e \texttt{/userinfo} com a identidade do administrador.}
+\label{fig:termataque}
+\end{figure}
+
+No modo seguro a mesma requisição é recusada antes de qualquer redirecionamento, com
+\texttt{400} e a mensagem ``redirect\_uri não registrada''. A comparação entre os dois modos
+está na Tabela~\ref{tab:falhas}.
+
+\subsection{Falha 2: state ausente}
+
+Com a falha ativa, o cliente não envia \texttt{state} na autorização e não confere o valor
+no retorno. O script \texttt{ataque-state.sh} captura o callback do próprio fluxo e o repete
+sem o parâmetro: a resposta é \texttt{302 /?login=ok}, ou seja, o login é concluído sem
+nenhuma verificação de vínculo com o navegador (Figura~\ref{fig:termseg}). No modo seguro o
+mesmo teste recebe \texttt{400 State inválido}, e o login só prossegue com o \texttt{state}
+igual ao cookie e ainda não utilizado.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_term_seguranca.png}
+\caption{Verificação do modo seguro (quatro testes OK) e repetição do callback sem state no
+modo vulnerável, aceita com HTTP 302.}
+\label{fig:termseg}
+\end{figure}
+
+\subsection{Falha 3: escopos excessivos}
+
+No modo vulnerável, o token da usuária comum carrega \texttt{admin:audit}
+(Figura~\ref{fig:uivuln}). O endpoint de auditoria continua negando o acesso por causa do
+papel (Figura~\ref{fig:403}), o que mostra a defesa em profundidade do RBAC. O risco está
+em outros serviços que confiem apenas no escopo: o token levaria uma permissão que a
+usuária não deveria ter. No modo seguro o token da Ana tem apenas
+\texttt{openid profile:read}, e o escopo administrativo aparece somente no login do Bruno.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_ui_vulneravel.png}
+\caption{Interface no modo vulnerável: as três falhas aparecem ativas e o token da usuária
+comum inclui o escopo \texttt{admin:audit}.}
+\label{fig:uivuln}
+\end{figure}
+
+\subsection{Comparação entre os modos}
+
+A Tabela~\ref{tab:falhas} resume os testes e o resultado em cada modo.
+
+\begin{table}[ht]
+\centering
+\caption{Comportamento observado em cada modo.}
+\label{tab:falhas}
+\footnotesize
+\begin{tabular}{@{}p{5.2cm}p{4.1cm}p{4.1cm}@{}}
+\toprule
+Teste & Modo vulnerável & Modo seguro \\
+\midrule
+redirect\_uri não registrada em /authorize & 302 para o servidor do atacante & 400 \\
+callback sem o parâmetro state & 302, login concluído & 400 State inválido \\
+escopo no token da usuária comum & inclui admin:audit & somente profile:read \\
+/api/admin/audit com token de usuária & 403 (papel) & 403 (papel e escopo) \\
+/api/admin/audit com token de admin & 200 & 200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ambiente real: Dex}
+
+Os mesmos cenários foram aplicados ao Dex. A \texttt{redirect\_uri} não registrada foi
+recusada com ``Bad Request: Unregistered redirect\_uri''
+(Figura~\ref{fig:dex}), o \texttt{client\_id} desconhecido foi recusado com ``Invalid
+client\_id'' e o escopo inválido gerou erro devolvido ao cliente. Por outro lado, o Dex
+aceitou uma autorização sem \texttt{state} e sem PKCE para o cliente público configurado.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.72\textwidth]{fig_dex_redirect.png}
+\caption{Resposta do Dex para uma redirect\_uri não registrada.}
+\label{fig:dex}
+\end{figure}
+
+Esse contraste é o ponto central da discussão: a validação do \texttt{redirect\_uri} é
+responsabilidade do servidor de autorização e um provedor maduro já a faz; o
+\texttt{state} e o PKCE são responsabilidades do cliente e dependem de o cliente
+implementá-las. O laboratório mostra os dois lados e por isso mantém, no modo seguro, as
+duas verificações no cliente e a comparação exata no servidor.
+
+\subsection{Discussão}
+
+As três falhas têm correções pequenas e baratas: uma comparação de string, um valor
+aleatório em cookie e a escolha do escopo por fluxo. O custo de não fazê-las, porém, é
+alto: desvio de código para um domínio do atacante, sessão de vítima vinculada à conta do
+atacante e tokens com permissões acima do necessário.
+
+O laboratório também evidencia que a segurança do fluxo não depende só do provedor. O Dex
+recusou o redirect\_uri, mas aceitou a ausência de state e de PKCE: quem não implementa
+essas proteções no cliente fica exposto mesmo usando um provedor correto.
+
+\subsection{Limitações}
+
+A autenticação do servidor de autorização é simulada pelo \texttt{login\_hint}; não há
+senha. O estado é mantido em memória, então reiniciar o processo perde códigos e sessões.
+Os tokens usam HS256 com segredo compartilhado no mesmo processo; em produção o adequado é
+usar chaves assimétricas com \texttt{jwks\_uri}. Não há TLS, o que é aceitável no
+laboratório e inaceitável em produção.
+
+\section{Conclusão e Trabalhos Futuros}\label{sec:conclusao}
+
+O trabalho construiu um laboratório pequeno e reproduzível para três falhas comuns de
+OAuth2/OIDC. A chave \texttt{VULN\_MODE} permitiu comparar, com os mesmos testes, o
+comportamento vulnerável e o corrigido, e o teste no Dex mostrou que a divisão de
+responsabilidades entre cliente e servidor é o que determina o risco real.
+
+Como trabalhos futuros, pretende-se: (i) acrescentar o fluxo com \texttt{nonce} e a
+validação do \texttt{id\_token}; (ii) trocar HS256 por chaves assimétricas com
+\texttt{jwks\_uri}; (iii) adicionar testes automatizados de regressão para cada falha;
+(iv) repetir os cenários em um serviço real dentro de um programa de recompensas
+autorizado.
+
+\clearpage
+\bibliographystyle{sbc}
+\bibliography{refs}
+
+\end{document}

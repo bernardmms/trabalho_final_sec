@@ -1,0 +1,11 @@
+Envio do trabalho final - Grupo 15
+
+Arquivos para o Classroom:
+  grupo15_relatorio.pdf  - relatorio (modelo SBC/DCC075), 9 paginas
+  grupo15_slides.pdf     - slides da apresentacao, 12 paginas
+
+Repositorio: <colar aqui a URL do GitHub/GitLab do grupo>
+
+Nomes dos integrantes:
+  Bernard de Moura e Souza
+  Vitor Trindade do Vale
