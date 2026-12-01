@@ -1,0 +1,16 @@
+{
+  "name": "lab-oauth2-oidc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Laboratório didático de segurança em OAuth2/OIDC com Authorization Code Flow + PKCE, RBAC e falhas de configuração",
+  "type": "module",
+  "module": "src/index.ts",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "vuln": "VULN_MODE=true bun run src/index.ts",
+    "safe": "VULN_MODE=false bun run src/index.ts"
+  },
+  "engines": {
+    "bun": ">=1.2.0"
+  }
+}
