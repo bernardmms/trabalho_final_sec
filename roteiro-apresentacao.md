@@ -90,3 +90,34 @@ usando os prints 7 a 9, que mostram as mesmas três evidências.
 - [ ] slides em tela cheia, começar pelo 1
 - [ ] cronômetro no celular
 - [ ] não mostrar tokens reais de terceiros (os do laboratório são fictícios)
+
+## Perguntas prováveis (e resposta curta)
+
+1. **OAuth2 é autenticação ou autorização?** Autorização. Quem autentica é o OpenID Connect, que
+   acrescenta o `id_token` com a identidade.
+2. **Para que serve o PKCE?** Para um código interceptado não virar token sem o `code_verifier`,
+   que fica só no cliente. É proteção para cliente público, que não tem segredo.
+3. **Para que serve o state?** Para amarrar a resposta ao navegador que iniciou o fluxo. Sem ele,
+   alguém pode entregar um código de outra conta e fazer login CSRF.
+4. **Por que validar o redirect_uri por igualdade?** Porque se o servidor aceita qualquer URI, o
+   código vai para o domínio do atacante. Comparação exata resolve.
+5. **Por que escopos mínimos?** Se o token carrega permissão que a operação não usa, um vazamento
+   entrega mais poder do que deveria.
+6. **Se o admin tem o escopo, por que o usuário comum recebe 403?** Porque o endpoint exige escopo
+   e papel. O RBAC confere o papel; o escopo sozinho não libera.
+7. **Como o token é protegido?** Assinado com HMAC-SHA256; o cliente valida assinatura, emissor,
+   audiência e validade em cada requisição.
+8. **Por que HS256 e não RS256?** Por simplicidade no laboratório, com tudo no mesmo processo. Em
+   produção o certo é chave assimétrica com `jwks_uri`, para o cliente validar sem conhecer o segredo.
+9. **O que é o VULN_MODE?** Uma variável que liga e desliga as três falhas, para comparar o mesmo
+   teste nos dois modos sem trocar o código.
+10. **O que o Dex acrescentou?** Um provedor real recusa redirect_uri não registrada, mas aceita
+    authorization sem state e sem PKCE. Isso mostra que `state` e PKCE são responsabilidade do cliente.
+11. **Por que a autenticação é simulada?** O foco é o fluxo OAuth2, não o formulário de senha. O
+    `login_hint` escolhe o usuário de teste.
+12. **Como reproduzir?** `bun run src/index.ts`, `docker compose up` ou `make linux`; os scripts de
+    verificação e ataque imprimem OK/FALHA.
+13. **Quais as limitações?** Autenticação simulada, estado em memória, HS256 e HTTP sem TLS. São
+    escolhas de laboratório, não de produção.
+14. **O que é P3 no VRT?** Open redirect encadeado com impacto, como vazamento de código em fluxo
+    OAuth. Open redirect sozinho é P4; com tomada de conta vira P1-P2.
