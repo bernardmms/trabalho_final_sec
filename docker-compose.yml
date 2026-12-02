@@ -1,0 +1,31 @@
+# Sobe o laboratório nos dois modos de uma vez:
+#   modo seguro      -> http://localhost:3000  (autorizador em 3002)
+#   modo vulnerável  -> http://localhost:3010  (autorizador em 3012)
+
+services:
+  seguro:
+    build: .
+    image: lab-oauth2:local
+    container_name: lab-oauth2-seguro
+    environment:
+      VULN_MODE: "false"
+      CLIENT_PORT: "3000"
+      AS_PORT: "3002"
+    ports:
+      - "3000:3000"
+      - "3002:3002"
+    restart: unless-stopped
+
+  vulneravel:
+    build: .
+    image: lab-oauth2:local
+    container_name: lab-oauth2-vulneravel
+    environment:
+      VULN_MODE: "true"
+      CLIENT_PORT: "3010"
+      AS_PORT: "3012"
+      REDIRECT_URI: "http://localhost:3010/callback"
+    ports:
+      - "3010:3010"
+      - "3012:3012"
+    restart: unless-stopped

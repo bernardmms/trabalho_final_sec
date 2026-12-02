@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+relatorio
+slides
+figuras
+entrega
+docs
+dex
+scripts
+*.pdf
+README.md

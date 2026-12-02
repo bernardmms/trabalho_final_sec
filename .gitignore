@@ -13,3 +13,4 @@ slides/*.nav
 slides/*.out
 slides/*.snm
 slides/*.toc
+dist/
