@@ -38,6 +38,46 @@ bun run src/index.ts
 VULN_MODE=true bun run src/index.ts
 ```
 
+### Com Docker (recomendado para avaliar)
+
+```bash
+# sobe os dois modos de uma vez
+make docker-up
+
+# ou, sem make
+docker compose up -d --build
+```
+
+| Serviço | Cliente | Autorizador |
+| --- | --- | --- |
+| seguro | <http://localhost:3000> | <http://localhost:3002> |
+| vulnerável | <http://localhost:3010> | <http://localhost:3012> |
+
+Para derrubar: `make docker-down` ou `docker compose down`.
+A imagem usa dois estágios: o Bun compila um binário e a imagem final (Debian slim) leva só
+o binário, sem toolchain.
+
+### Binários prontos (Linux, Windows, macOS)
+
+O Bun compila o projeto em um executável único por plataforma:
+
+```bash
+make linux       # dist/lab-oauth2-linux
+make windows     # dist/lab-oauth2-windows.exe
+make mac         # dist/lab-oauth2-mac-arm64   (Apple silicon)
+make mac-intel   # dist/lab-oauth2-mac-x64     (Intel)
+make all-bin     # os quatro
+```
+
+O binário lê as mesmas variáveis de ambiente. Exemplo:
+
+```bash
+VULN_MODE=true CLIENT_PORT=3010 AS_PORT=3012 ./dist/lab-oauth2-linux
+```
+
+Na primeira compilação de cada plataforma o Bun baixa o runtime do alvo (~45 MB) e guarda
+em cache; as compilações seguintes levam menos de um segundo.
+
 O terminal mostra as URLs:
 
 ```
