@@ -31,7 +31,6 @@
 \address{Departamento de Ciência da Computação -- Universidade Federal de Juiz de Fora
   (UFJF)\\
   Juiz de Fora -- MG -- Brasil
-  \email{bernard.souza@ice.ufjf.br}
 }
 
 \begin{document}
@@ -155,8 +154,7 @@ ligadas e desligadas para comparação.
 \subsection{Arquitetura}
 
 A aplicação é um único processo Bun que sobe dois servidores: o cliente, na porta 3000, e
-o servidor de autorização, na porta 3002 (a porta 3001 estava ocupada por outro serviço na
-máquina de testes). A Figura~\ref{fig:arq} mostra os componentes.
+o servidor de autorização, na porta 3002. A Figura~\ref{fig:arq} mostra os componentes.
 
 \begin{figure}[ht]
 \centering
@@ -220,13 +218,6 @@ Para o ambiente real, foi executado o Dex~\cite{dex} 2.41.1 em Docker, com um cl
 público \texttt{lab-client} e dois usuários de teste. O Dex é um provedor OpenID usado em
 produção (por exemplo, em clusters Kubernetes) e serve para verificar o comportamento dos
 mesmos cenários em uma implementação madura.
-
-\subsection{Ética e escopo}
-
-Todo o trabalho foi feito em ambiente controlado pelo grupo, com contas fictícias. Nenhum
-serviço de terceiros foi testado. Caso um serviço real venha a ser avaliado, ele precisa
-estar dentro de um programa de recompensas ou ter autorização escrita do responsável, com
-apenas contas do grupo e sem ações destrutivas.
 
 \section{Resultados e Discussão}\label{sec:resultados}
 
