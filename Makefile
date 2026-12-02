@@ -2,26 +2,7 @@ SHELL := /bin/bash
 BIN   := lab-oauth2
 BUN   := bun
 
-.PHONY: help run docker-build docker-up docker-down docker-logs linux windows mac mac-intel all-bin test clean
-
-help:
-	@echo "Laboratorio OAuth2/OIDC - alvos disponiveis"
-	@echo ""
-	@echo "  make run          roda direto com Bun (VULN_MODE=false)"
-	@echo "  make docker-build constroi a imagem Docker"
-	@echo "  make docker-up    sobe os modos seguro (3000) e vulneravel (3010)"
-	@echo "  make docker-down  derruba os containers"
-	@echo "  make docker-logs  acompanha os logs"
-	@echo "  make linux        binario Linux x64 em dist/"
-	@echo "  make windows      binario Windows x64 em dist/"
-	@echo "  make mac          binario macOS Apple silicon em dist/"
-	@echo "  make mac-intel    binario macOS Intel em dist/"
-	@echo "  make all-bin      os quatro binarios"
-	@echo "  make test         verifica o modo seguro com os scripts"
-	@echo "  make clean        remove dist/"
-	@echo ""
-	@echo "Alvos de binario usam cross-compile do Bun: na primeira vez ele baixa"
-	@echo "o runtime do alvo (~45 MB por plataforma) e guarda em cache."
+.PHONY: run docker-build docker-up docker-down docker-logs linux windows mac mac-intel all-bin test clean
 
 run:
 	$(BUN) run src/index.ts
